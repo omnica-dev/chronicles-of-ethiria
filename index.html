@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronicles of Ethiria — MVP Slice</title>
+<style>
+  :root{--bg:#141a22;--panel:#1e2733;--panel2:#273444;--ink:#eef3f8;--muted:#a9b8c7;
+        --accent:#e8b44a;--accent2:#5ec8a5;--danger:#e06c5a;--line:#3a4a5e}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:Georgia,'Times New Roman',serif;line-height:1.45}
+  header,main{max-width:1020px;margin:0 auto;padding:16px 20px}
+  h1{margin:.2em 0;font-size:clamp(26px,4vw,40px)} h2{margin:.4em 0}
+  .tag{display:inline-block;background:var(--accent);color:#231a05;font-weight:bold;
+    border-radius:999px;padding:2px 12px;font-size:13px;font-family:system-ui,sans-serif}
+  .sub{color:var(--muted);max-width:70ch}
+  .layout{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:760px){.layout{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .stats{font-family:system-ui,sans-serif;font-size:14px;color:var(--muted)}
+  .stats b{color:var(--ink)}
+  .bar{height:12px;background:#0d1117;border-radius:999px;overflow:hidden;margin:4px 0 10px}
+  .bar>i{display:block;height:100%;background:var(--accent2);transition:width .25s}
+  .bar.enemy>i{background:var(--danger)}
+  #map{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0}
+  .tile{aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--panel2);
+    color:var(--ink);font-size:22px;cursor:pointer;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:2px}
+  .tile small{font-size:10px;font-family:system-ui,sans-serif;color:var(--muted)}
+  .tile.here{outline:3px solid var(--accent)} .tile.wall{opacity:.35;cursor:default}
+  .tile:disabled{cursor:default}
+  .moves{display:flex;gap:8px;flex-wrap:wrap}
+  button.act{background:var(--accent);border:0;border-radius:10px;padding:10px 16px;
+    font-weight:bold;cursor:pointer;color:#231a05;font-family:system-ui,sans-serif}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);
+    border-radius:10px;padding:10px 16px;cursor:pointer;font-family:system-ui,sans-serif}
+  button:disabled{opacity:.45;cursor:default}
+  #hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+  .card{background:linear-gradient(160deg,#2c3d55,#1d2939);border:1px solid var(--accent);
+    border-radius:12px;padding:12px;text-align:left;color:var(--ink);cursor:pointer;min-height:132px}
+  .card .cost{display:inline-block;background:var(--accent);color:#231a05;border-radius:50%;
+    width:24px;height:24px;text-align:center;font-weight:bold;font-family:system-ui,sans-serif}
+  .card h3{display:inline;margin:0 0 0 6px;font-size:16px}
+  .card p{color:var(--muted);font-size:13px;margin:8px 0 0}
+  .card:disabled{opacity:.45;cursor:default}
+  #log{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px 14px;
+    height:170px;overflow:auto;font-size:14px}
+  #log p{margin:3px 0} .intent{color:var(--danger);font-weight:bold}
+  .hidden{display:none!important}
+  footer{max-width:1020px;margin:0 auto;padding:0 20px 28px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <span class="tag">MVP SLICE — playable prototype, not a finished game</span>
+  <h1>Chronicles of Ethiria</h1>
+  <p class="sub">An original RPG / trading-card hybrid. Cross the valley, win card
+  battles in the Bramblewood and the Sunken Ruins, grow your deck, rest at the
+  village — then face the Hollow Warden at the shrine. All cards, creatures, and
+  writing in this slice are original to Ethiria.</p>
+  <p class="stats" id="runStats" aria-live="polite"></p>
+</header>
+<main>
+  <div class="layout">
+    <section class="panel" aria-label="Overworld">
+      <h2>The Valley</h2>
+      <div class="stats">Health <b id="hpText"></b></div>
+      <div class="bar"><i id="hpBar"></i></div>
+      <div id="map" role="grid" aria-label="Valley map"></div>
+      <div class="moves">
+        <button class="ghost" data-move="0,-1">↑ North</button>
+        <button class="ghost" data-move="-1,0">← West</button>
+        <button class="ghost" data-move="1,0">East →</button>
+        <button class="ghost" data-move="0,1">↓ South</button>
+        <button class="act hidden" id="restBtn">Rest at village (full heal)</button>
+      </div>
+      <p class="stats">⌂ village · ♣ Bramblewood · ▦ Sunken Ruins · ✚ spring ·
+      ♜ shrine (opens after 2 victories). Arrow keys work too.</p>
+    </section>
+
+    <section class="panel" aria-label="Battle and log">
+      <div id="battleBox" class="hidden">
+        <h2 id="enemyName"></h2>
+        <div class="stats">Enemy health <b id="enemyHpText"></b> ·
+          Block <b id="enemyBlock"></b> · <span class="intent" id="intent"></span></div>
+        <div class="bar enemy"><i id="enemyBar"></i></div>
+        <div class="stats">Your block <b id="playerBlock"></b> ·
+          Energy <b id="energy"></b> · Draw pile <b id="drawCount"></b> ·
+          Discard <b id="discardCount"></b></div>
+        <div id="hand"></div>
+        <p><button class="act" id="endTurnBtn">End turn</button></p>
+      </div>
+      <div id="rewardBox" class="hidden">
+        <h2>Victory — choose a card for your deck</h2>
+        <div id="rewardCards"></div>
+        <p><button class="ghost" id="skipRewardBtn">Skip reward</button></p>
+      </div>
+      <div id="endBox" class="hidden">
+        <h2 id="endTitle"></h2><p id="endText" class="sub"></p>
+        <button class="act" id="restartBtn">Start a new run</button>
+      </div>
+      <h2>Chronicle</h2>
+      <div id="log" aria-live="polite"></div>
+      <p><button class="ghost" id="newRunBtn">Abandon run / new game</button></p>
+    </section>
+  </div>
+</main>
+<footer>Chronicles of Ethiria MVP slice by Alonza Searer (Omnica). Single-file
+HTML/JS, no network, no tracking; progress lives only in this page. Balance,
+art, and the wider world are polish-stage work.</footer>
+
+<script data-engine>
+"use strict";
+/* ===== Ethiria engine: pure logic, no DOM. Unit-tested headlessly. ===== */
+const Ethiria = (() => {
+  const CARDS = {
+    ember_jab:    {name:"Ember Jab",    cost:1, type:"Attack", damage:6,
+                   text:"Deal 6 damage."},
+    stone_guard:  {name:"Stone Guard",  cost:1, type:"Guard", block:7,
+                   text:"Gain 7 block."},
+    brook_mend:   {name:"Brook Mend",   cost:1, type:"Mend", heal:5,
+                   text:"Heal 5."},
+    gust_step:    {name:"Gust Step",    cost:0, type:"Trick", draw:1,
+                   text:"Draw 1 card."},
+    thorn_lash:   {name:"Thorn Lash",   cost:2, type:"Attack", damage:10,
+                   vulnerable:1, text:"Deal 10 damage. Enemy is vulnerable (+2 damage taken) for 1 turn."},
+    aegis_bloom:  {name:"Aegis Bloom",  cost:2, type:"Guard", block:12,
+                   text:"Gain 12 block."},
+    spark_flurry: {name:"Spark Flurry", cost:2, type:"Attack", damage:4, hits:3,
+                   text:"Deal 4 damage 3 times."},
+    mist_veil:    {name:"Mist Veil",    cost:1, type:"Guard", block:5, draw:1,
+                   text:"Gain 5 block. Draw 1 card."},
+    kindled_focus:{name:"Kindled Focus",cost:1, type:"Trick", energy:2, draw:1,
+                   text:"Gain 2 energy. Draw 1 card."},
+    sunroot_tonic:{name:"Sunroot Tonic",cost:1, type:"Mend", heal:9,
+                   text:"Heal 9."},
+    wardens_oath: {name:"Warden's Oath",cost:2, type:"Guard", block:8, heal:4,
+                   text:"Gain 8 block. Heal 4."},
+    starfall_pike:{name:"Starfall Pike",cost:3, type:"Attack", damage:14,
+                   vulnerable:2, text:"Deal 14 damage. Enemy is vulnerable for 2 turns."},
+    ironwood_slam:{name:"Ironwood Slam",cost:3, type:"Attack", damage:17,
+                   text:"Deal 17 damage."},
+  };
+  const STARTER_DECK = ["ember_jab","ember_jab","ember_jab","ember_jab",
+    "stone_guard","stone_guard","stone_guard","brook_mend","gust_step",
+    "thorn_lash"];
+  const REWARD_POOL = ["aegis_bloom","spark_flurry","mist_veil",
+    "kindled_focus","sunroot_tonic","wardens_oath","starfall_pike",
+    "ironwood_slam","thorn_lash","ember_jab"];
+  const ENEMIES = {
+    bramble_sprite:{name:"Bramble Sprite", hp:26, gold:18,
+      pattern:[{kind:"attack",value:6},{kind:"attack",value:8},
+               {kind:"block",value:6}]},
+    stoneback:     {name:"Stoneback Tortoise", hp:38, gold:26,
+      pattern:[{kind:"block",value:8},{kind:"attack",value:9},
+               {kind:"attack",value:11}]},
+    hollow_warden: {name:"The Hollow Warden", hp:54, gold:60, boss:true,
+      pattern:[{kind:"attack",value:9},{kind:"attack",value:12},
+               {kind:"block",value:10},{kind:"attack",value:14}]},
+  };
+  // B boss shrine, R ruins, H spring, F forest, V village, # wall, . path
+  const MAP = ["B.R.H", ".#.#.", "F....", ".#.#V"];
+  const TILE_ENEMY = {F:"bramble_sprite", R:"stoneback", B:"hollow_warden"};
+
+  function nextRandom(state){ // mulberry32, state kept in the run object
+    state.rngState = (state.rngState + 0x6D2B79F5) >>> 0;
+    let t = state.rngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function shuffle(state, arr){
+    for (let i = arr.length - 1; i > 0; i--){
+      const j = Math.floor(nextRandom(state) * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+  function log(state, msg){ state.log.push(msg); }
+
+  function createRun(seed){
+    const state = {
+      seed: seed >>> 0, rngState: (seed >>> 0) || 1,
+      phase: "overworld", // overworld | battle | reward | victory | defeat
+      player: {hp:60, maxHp:60, x:4, y:3},
+      deck: [...STARTER_DECK], gold:0, wins:0,
+      cleared:{}, springUsed:false, battle:null, rewardChoices:null,
+      log:[],
+    };
+    log(state, "You leave the village of Lowmere with a deck of ember and " +
+               "stone. The shrine bell has gone silent; find out why.");
+    return state;
+  }
+  function tileAt(state, x, y){
+    if (y < 0 || y >= MAP.length || x < 0 || x >= MAP[0].length) return "#";
+    return MAP[y][x];
+  }
+  function move(state, dx, dy){
+    if (state.phase !== "overworld") return {ok:false, reason:"busy"};
+    const nx = state.player.x + dx, ny = state.player.y + dy;
+    const tile = tileAt(state, nx, ny);
+    if (tile === "#") { log(state, "The way is blocked."); return {ok:false, reason:"blocked"}; }
+    if (tile === "B" && state.wins < 2){
+      log(state, "The shrine gate is sealed. Win two battles first (" +
+                 state.wins + "/2).");
+      return {ok:false, reason:"sealed"};
+    }
+    state.player.x = nx; state.player.y = ny;
+    if (tile === "H" && !state.springUsed){
+      state.springUsed = true;
+      const healed = Math.min(20, state.player.maxHp - state.player.hp);
+      state.player.hp += healed;
+      log(state, "The spring knits your wounds. +" + healed + " health.");
+    }
+    const enemyId = TILE_ENEMY[tile];
+    if (enemyId && !state.cleared[tile]){
+      startBattle(state, enemyId, tile);
+      return {ok:true, battle:enemyId};
+    }
+    return {ok:true};
+  }
+  function rest(state){
+    if (state.phase !== "overworld" || tileAt(state, state.player.x, state.player.y) !== "V")
+      return {ok:false};
+    state.player.hp = state.player.maxHp;
+    log(state, "You rest at Lowmere. Health restored.");
+    return {ok:true};
+  }
+  function startBattle(state, enemyId, tile){
+    const spec = ENEMIES[enemyId];
+    state.phase = "battle";
+    state.battle = {
+      enemyId, tile, turn:1,
+      enemy:{name:spec.name, hp:spec.hp, maxHp:spec.hp, block:0,
+             vulnerable:0, intentIndex:0},
+      playerBlock:0, energy:3,
+      drawPile: shuffle(state, [...state.deck]), hand:[], discard:[],
+    };
+    drawCards(state, 5);
+    log(state, spec.name + " bars the way! (Health " + spec.hp + ")");
+    return state.battle;
+  }
+  function intent(state){
+    const b = state.battle; if (!b) return null;
+    const spec = ENEMIES[b.enemyId];
+    return spec.pattern[b.enemy.intentIndex % spec.pattern.length];
+  }
+  function drawCards(state, n){
+    const b = state.battle;
+    for (let i = 0; i < n; i++){
+      if (!b.drawPile.length){
+        if (!b.discard.length) break;
+        b.drawPile = shuffle(state, b.discard); b.discard = [];
+        log(state, "You reshuffle your discard into a fresh deck.");
+      }
+      b.hand.push(b.drawPile.pop());
+    }
+  }
+  function damageEnemy(state, amount){
+    const e = state.battle.enemy;
+    let dmg = amount + (e.vulnerable > 0 ? 2 : 0);
+    const blocked = Math.min(e.block, dmg);
+    e.block -= blocked; dmg -= blocked;
+    e.hp = Math.max(0, e.hp - dmg);
+    return dmg;
+  }
+  function playCard(state, handIndex){
+    const b = state.battle;
+    if (state.phase !== "battle" || !b) return {ok:false, reason:"no-battle"};
+    const cardId = b.hand[handIndex];
+    if (!cardId) return {ok:false, reason:"no-card"};
+    const card = CARDS[cardId];
+    if (card.cost > b.energy) return {ok:false, reason:"energy"};
+    b.energy -= card.cost;
+    b.hand.splice(handIndex, 1);
+    b.discard.push(cardId);
+    if (card.damage){
+      let dealt = 0;
+      for (let h = 0; h < (card.hits || 1); h++) dealt += damageEnemy(state, card.damage);
+      log(state, card.name + " deals " + dealt + " damage to " + b.enemy.name + ".");
+    }
+    if (card.vulnerable) b.enemy.vulnerable += card.vulnerable;
+    if (card.block){ b.playerBlock += card.block;
+      log(state, card.name + ": +" + card.block + " block."); }
+    if (card.heal){
+      const healed = Math.min(card.heal, state.player.maxHp - state.player.hp);
+      state.player.hp += healed;
+      log(state, card.name + ": heal " + healed + ".");
+    }
+    if (card.energy) b.energy += card.energy;
+    if (card.draw) drawCards(state, card.draw);
+    if (b.enemy.hp <= 0) winBattle(state);
+    return {ok:true};
+  }
+  function winBattle(state){
+    const b = state.battle, spec = ENEMIES[b.enemyId];
+    state.wins += 1; state.gold += spec.gold;
+    state.cleared[b.tile] = true;
+    log(state, spec.name + " is defeated! +" + spec.gold + " gold.");
+    state.battle = null;
+    if (spec.boss){
+      state.phase = "victory";
+      log(state, "The Hollow Warden kneels, and the shrine bell rings " +
+                 "again over Ethiria. THE END of this slice — thank you " +
+                 "for playing.");
+      return;
+    }
+    const pool = shuffle(state, [...REWARD_POOL]);
+    state.rewardChoices = [...new Set(pool)].slice(0, 3);
+    state.phase = "reward";
+  }
+  function chooseReward(state, index){
+    if (state.phase !== "reward") return {ok:false};
+    if (index !== null && index !== undefined){
+      const cardId = state.rewardChoices[index];
+      if (!cardId) return {ok:false};
+      state.deck.push(cardId);
+      log(state, CARDS[cardId].name + " joins your deck (" +
+                 state.deck.length + " cards).");
+    } else log(state, "You leave the reward and travel on.");
+    state.rewardChoices = null;
+    state.phase = "overworld";
+    return {ok:true};
+  }
+  function endTurn(state){
+    const b = state.battle;
+    if (state.phase !== "battle" || !b) return {ok:false};
+    const act = intent(state);
+    b.enemy.intentIndex += 1;
+    if (act.kind === "attack"){
+      const blocked = Math.min(b.playerBlock, act.value);
+      b.playerBlock -= blocked;
+      const dmg = act.value - blocked;
+      state.player.hp = Math.max(0, state.player.hp - dmg);
+      log(state, b.enemy.name + " attacks for " + act.value + " (" +
+                 blocked + " blocked, " + dmg + " taken).");
+    } else if (act.kind === "block"){
+      b.enemy.block += act.value;
+      log(state, b.enemy.name + " gains " + act.value + " block.");
+    }
+    if (state.player.hp <= 0){
+      state.phase = "defeat"; state.battle = null;
+      log(state, "You fall, and the valley keeps its silence. " +
+                 "Start a new run to try again.");
+      return {ok:true, defeat:true};
+    }
+    if (b.enemy.vulnerable > 0) b.enemy.vulnerable -= 1;
+    b.discard.push(...b.hand); b.hand = [];
+    b.playerBlock = 0; b.energy = 3; b.turn += 1;
+    drawCards(state, 5);
+    return {ok:true};
+  }
+  return {CARDS, STARTER_DECK, REWARD_POOL, ENEMIES, MAP,
+          createRun, move, rest, tileAt, startBattle, intent,
+          playCard, endTurn, chooseReward};
+})();
+if (typeof module !== "undefined") module.exports = Ethiria;
+</script>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let state = Ethiria.createRun((Math.random() * 2**31) >>> 0);
+const TILE_ICON = {B:["♜","Shrine"],R:["▦","Ruins"],H:["✚","Spring"],
+  F:["♣","Bramblewood"],V:["⌂","Lowmere"],".":["·","Path"],"#":["▓","Cliff"]};
+
+function render(){
+  const p = state.player;
+  $("hpText").textContent = p.hp + " / " + p.maxHp;
+  $("hpBar").style.width = (100 * p.hp / p.maxHp) + "%";
+  $("runStats").innerHTML = "Deck <b>" + state.deck.length + " cards</b> · Gold <b>" +
+    state.gold + "</b> · Victories <b>" + state.wins + "/3</b> · Phase <b>" +
+    state.phase + "</b>";
+  const map = $("map"); map.innerHTML = "";
+  Ethiria.MAP.forEach((row, y) => [...row].forEach((tile, x) => {
+    const btn = document.createElement("button");
+    btn.className = "tile" + (tile === "#" ? " wall" : "") +
+      (p.x === x && p.y === y ? " here" : "");
+    const cleared = state.cleared[tile] && "FRB".includes(tile);
+    btn.innerHTML = (cleared ? "✓" : TILE_ICON[tile][0]) +
+      "<small>" + TILE_ICON[tile][1] + "</small>";
+    btn.setAttribute("aria-label", TILE_ICON[tile][1] +
+      (p.x === x && p.y === y ? " (you are here)" : ""));
+    btn.disabled = state.phase !== "overworld" || tile === "#";
+    btn.onclick = () => { // step toward an adjacent clicked tile
+      const dx = Math.sign(x - p.x), dy = Math.sign(y - p.y);
+      if (Math.abs(x - p.x) + Math.abs(y - p.y) === 1){ Ethiria.move(state, dx, dy); render(); }
+    };
+    map.appendChild(btn);
+  }));
+  document.querySelectorAll("[data-move]").forEach(b =>
+    b.disabled = state.phase !== "overworld");
+  $("restBtn").classList.toggle("hidden",
+    !(state.phase === "overworld" && Ethiria.tileAt(state, p.x, p.y) === "V"));
+
+  const b = state.battle;
+  $("battleBox").classList.toggle("hidden", state.phase !== "battle");
+  if (b){
+    $("enemyName").textContent = b.enemy.name + " — turn " + b.turn;
+    $("enemyHpText").textContent = b.enemy.hp + " / " + b.enemy.maxHp;
+    $("enemyBar").style.width = (100 * b.enemy.hp / b.enemy.maxHp) + "%";
+    $("enemyBlock").textContent = b.enemy.block;
+    const act = Ethiria.intent(state);
+    $("intent").textContent = "Intent: " + (act.kind === "attack"
+      ? "attack " + act.value : "gain " + act.value + " block");
+    $("playerBlock").textContent = b.playerBlock;
+    $("energy").textContent = b.energy;
+    $("drawCount").textContent = b.drawPile.length;
+    $("discardCount").textContent = b.discard.length;
+    const hand = $("hand"); hand.innerHTML = "";
+    b.hand.forEach((cardId, i) => {
+      const card = Ethiria.CARDS[cardId];
+      const el = document.createElement("button");
+      el.className = "card"; el.disabled = card.cost > b.energy;
+      el.innerHTML = '<span class="cost">' + card.cost + "</span><h3>" +
+        card.name + "</h3><p><i>" + card.type + "</i></p><p>" + card.text + "</p>";
+      el.onclick = () => { Ethiria.playCard(state, i); render(); };
+      hand.appendChild(el);
+    });
+  }
+  $("rewardBox").classList.toggle("hidden", state.phase !== "reward");
+  if (state.phase === "reward"){
+    const box = $("rewardCards"); box.innerHTML = "";
+    state.rewardChoices.forEach((cardId, i) => {
+      const card = Ethiria.CARDS[cardId];
+      const el = document.createElement("button");
+      el.className = "card";
+      el.innerHTML = '<span class="cost">' + card.cost + "</span><h3>" +
+        card.name + "</h3><p>" + card.text + "</p>";
+      el.onclick = () => { Ethiria.chooseReward(state, i); render(); };
+      box.appendChild(el);
+    });
+  }
+  const ended = state.phase === "victory" || state.phase === "defeat";
+  $("endBox").classList.toggle("hidden", !ended);
+  if (ended){
+    $("endTitle").textContent = state.phase === "victory"
+      ? "Victory — the bell rings again" : "Defeat";
+    $("endText").textContent = "Victories " + state.wins + "/3 · Gold " +
+      state.gold + " · Deck " + state.deck.length + " cards · Health " +
+      p.hp + "/" + p.maxHp + ".";
+  }
+  $("log").innerHTML = state.log.slice(-40).map(m => "<p>" + m + "</p>").join("");
+  $("log").scrollTop = $("log").scrollHeight;
+}
+document.querySelectorAll("[data-move]").forEach(btn =>
+  btn.onclick = () => { const [dx, dy] = btn.dataset.move.split(",").map(Number);
+    Ethiria.move(state, dx, dy); render(); });
+$("restBtn").onclick = () => { Ethiria.rest(state); render(); };
+$("endTurnBtn").onclick = () => { Ethiria.endTurn(state); render(); };
+$("skipRewardBtn").onclick = () => { Ethiria.chooseReward(state, null); render(); };
+const newRun = () => { state = Ethiria.createRun((Math.random() * 2**31) >>> 0); render(); };
+$("restartBtn").onclick = newRun;
+$("newRunBtn").onclick = newRun;
+document.addEventListener("keydown", e => {
+  const dirs = {ArrowUp:[0,-1], ArrowDown:[0,1], ArrowLeft:[-1,0], ArrowRight:[1,0]};
+  if (dirs[e.key] && state.phase === "overworld"){
+    e.preventDefault(); Ethiria.move(state, ...dirs[e.key]); render();
+  }
+});
+render();
+</script>
+</body>
+</html>
